@@ -39,4 +39,37 @@ public interface SessionRepository extends JpaRepository<TherapySession, Integer
       @Param("userId") Long userId,
       @Param("from") LocalDateTime from,
       @Param("to") LocalDateTime to);
+
+  /** True when the professional already has a SCHEDULED session overlapping [start, end). */
+  @Query(
+      "SELECT CASE WHEN COUNT(s) > 0 THEN TRUE ELSE FALSE END FROM TherapySession s"
+          + " WHERE s.professional.id = :professionalId"
+          + " AND s.status.statusName = 'SCHEDULED'"
+          + " AND s.startDateTime < :end AND s.endDateTime > :start")
+  boolean professionalHasOverlap(
+      @Param("professionalId") Long professionalId,
+      @Param("start") LocalDateTime start,
+      @Param("end") LocalDateTime end);
+
+  /** True when the patient already has a SCHEDULED session overlapping [start, end). */
+  @Query(
+      "SELECT CASE WHEN COUNT(s) > 0 THEN TRUE ELSE FALSE END FROM TherapySession s"
+          + " WHERE s.patient.id = :patientId"
+          + " AND s.status.statusName = 'SCHEDULED'"
+          + " AND s.startDateTime < :end AND s.endDateTime > :start")
+  boolean patientHasOverlap(
+      @Param("patientId") Long patientId,
+      @Param("start") LocalDateTime start,
+      @Param("end") LocalDateTime end);
+
+  /** True when the room is already taken by a SCHEDULED session overlapping [start, end). */
+  @Query(
+      "SELECT CASE WHEN COUNT(s) > 0 THEN TRUE ELSE FALSE END FROM TherapySession s"
+          + " WHERE s.room.id = :roomId"
+          + " AND s.status.statusName = 'SCHEDULED'"
+          + " AND s.startDateTime < :end AND s.endDateTime > :start")
+  boolean roomHasOverlap(
+      @Param("roomId") Integer roomId,
+      @Param("start") LocalDateTime start,
+      @Param("end") LocalDateTime end);
 }

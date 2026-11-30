@@ -57,6 +57,7 @@ public class AppointmentService {
     }
     appointmentValidator.validateForCreation(dto);
     TherapySession session = appointmentFactory.create(dto);
+    checkConflicts(session);
     session.setScheduledByUser(currentUserId);
     TherapySession saved = sessionRepository.save(session);
     auditService.log("APPOINTMENT_CREATED", saved.getId().longValue(), currentUserId);
@@ -123,6 +124,25 @@ public class AppointmentService {
       throw new ValidationException("An appointment cannot be marked as done before it starts");
     }
     return changeStatus(session, STATUS_COMPLETED, "APPOINTMENT_COMPLETED", currentUserId);
+  }
+
+  /**
+   * Two scheduled appointments cannot overlap for the same psychologist, the same patient or the
+   * same room. Cancelled and completed ones do not block the slot.
+   */
+  private void checkConflicts(TherapySession session) {
+    LocalDateTime start = session.getStartDateTime();
+    LocalDateTime end = session.getEndDateTime();
+    if (sessionRepository.professionalHasOverlap(session.getProfessional().getId(), start, end)) {
+      throw new ValidationException("The psychologist already has an appointment at " + start);
+    }
+    if (sessionRepository.patientHasOverlap(session.getPatient().getId(), start, end)) {
+      throw new ValidationException("The patient already has an appointment at " + start);
+    }
+    if (session.getRoom() != null
+        && sessionRepository.roomHasOverlap(session.getRoom().getId(), start, end)) {
+      throw new ValidationException("The room is already taken at " + start);
+    }
   }
 
   private AppointmentDto changeStatus(

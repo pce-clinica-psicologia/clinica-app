@@ -10,8 +10,10 @@ import static org.mockito.Mockito.when;
 import com.unisantos.clinica_api.audit.AuditService;
 import com.unisantos.clinica_api.common.exception.PermissionDeniedException;
 import com.unisantos.clinica_api.common.exception.ValidationException;
+import com.unisantos.clinica_api.domain.Room;
 import com.unisantos.clinica_api.domain.SessionStatus;
 import com.unisantos.clinica_api.domain.SessionStatusRepository;
+import com.unisantos.clinica_api.patient.Patient;
 import com.unisantos.clinica_api.professional.Professional;
 import com.unisantos.clinica_api.security.permissions.PermissionService;
 import com.unisantos.clinica_api.session.SessionRepository;
@@ -43,6 +45,8 @@ class AppointmentServiceTest {
 
   private static final LocalDateTime FROM = LocalDateTime.of(2030, 3, 4, 0, 0);
   private static final LocalDateTime TO = LocalDateTime.of(2030, 3, 11, 0, 0);
+  private static final LocalDateTime START = LocalDateTime.of(2030, 3, 5, 14, 0);
+  private static final LocalDateTime END = START.plusMinutes(50);
 
   @Mock private SessionRepository sessionRepository;
   @Mock private AppointmentFactory appointmentFactory;
@@ -59,8 +63,7 @@ class AppointmentServiceTest {
   void secretaryCanSchedule() {
     Long secretaryId = 10L;
     AppointmentDto dto = AppointmentDto.builder().patientId(1L).modalityTypeId(1).build();
-    TherapySession session = new TherapySession();
-    session.setId(5);
+    TherapySession session = newSession(null);
     when(permissionService.canCreate("appointment", secretaryId)).thenReturn(true);
     when(appointmentFactory.create(dto)).thenReturn(session);
     when(sessionRepository.save(session)).thenReturn(session);
@@ -207,6 +210,56 @@ class AppointmentServiceTest {
     assertThatThrownBy(() -> appointmentService.completeAppointment(5, coordinatorId))
         .isInstanceOf(ValidationException.class)
         .hasMessageContaining("before it starts");
+  }
+
+  @Test
+  @DisplayName("Scenario 11: The psychologist's busy slot blocks a new appointment")
+  void psychologistOverlapIsRejected() {
+    Long secretaryId = 10L;
+    AppointmentDto dto = AppointmentDto.builder().patientId(1L).build();
+    TherapySession session = newSession(null);
+    when(permissionService.canCreate("appointment", secretaryId)).thenReturn(true);
+    when(appointmentFactory.create(dto)).thenReturn(session);
+    when(sessionRepository.professionalHasOverlap(7L, START, END)).thenReturn(true);
+
+    assertThatThrownBy(() -> appointmentService.createAppointment(dto, secretaryId))
+        .isInstanceOf(ValidationException.class)
+        .hasMessageContaining("psychologist already has");
+    verify(sessionRepository, never()).save(any());
+  }
+
+  @Test
+  @DisplayName("Scenario 12: A taken room blocks a new appointment")
+  void roomOverlapIsRejected() {
+    Long secretaryId = 10L;
+    AppointmentDto dto = AppointmentDto.builder().patientId(1L).build();
+    TherapySession session = newSession(Room.builder().id(3).build());
+    when(permissionService.canCreate("appointment", secretaryId)).thenReturn(true);
+    when(appointmentFactory.create(dto)).thenReturn(session);
+    when(sessionRepository.professionalHasOverlap(7L, START, END)).thenReturn(false);
+    when(sessionRepository.patientHasOverlap(1L, START, END)).thenReturn(false);
+    when(sessionRepository.roomHasOverlap(3, START, END)).thenReturn(true);
+
+    assertThatThrownBy(() -> appointmentService.createAppointment(dto, secretaryId))
+        .isInstanceOf(ValidationException.class)
+        .hasMessageContaining("room");
+    verify(sessionRepository, never()).save(any());
+  }
+
+  /** A session as the factory would build it: linked professional 7, patient 1, fixed slot. */
+  private static TherapySession newSession(Room room) {
+    Professional professional = new Professional();
+    professional.setId(7L);
+    Patient patient = new Patient();
+    patient.setId(1L);
+    TherapySession session = new TherapySession();
+    session.setId(5);
+    session.setProfessional(professional);
+    session.setPatient(patient);
+    session.setRoom(room);
+    session.setStartDateTime(START);
+    session.setEndDateTime(END);
+    return session;
   }
 
   private static SessionStatus status(String name) {
