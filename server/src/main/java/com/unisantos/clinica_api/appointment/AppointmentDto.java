@@ -13,7 +13,7 @@ import lombok.NoArgsConstructor;
  * AppointmentFactory) and the remaining fields are filled by the server.
  */
 @Data
-@Builder
+@Builder(toBuilder = true)
 @NoArgsConstructor
 @AllArgsConstructor
 public class AppointmentDto {
