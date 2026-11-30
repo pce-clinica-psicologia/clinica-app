@@ -3,6 +3,8 @@ package com.unisantos.clinica_api.appointment;
 import com.unisantos.clinica_api.audit.AuditService;
 import com.unisantos.clinica_api.common.exception.PermissionDeniedException;
 import com.unisantos.clinica_api.common.exception.ResourceNotFoundException;
+import com.unisantos.clinica_api.common.exception.ValidationException;
+import com.unisantos.clinica_api.domain.SessionStatusRepository;
 import com.unisantos.clinica_api.security.permissions.PermissionService;
 import com.unisantos.clinica_api.session.SessionRepository;
 import com.unisantos.clinica_api.session.TherapySession;
@@ -20,6 +22,9 @@ import org.springframework.transaction.annotation.Transactional;
 public class AppointmentService {
 
   private static final String RESOURCE = "appointment";
+  private static final String STATUS_SCHEDULED = "SCHEDULED";
+  private static final String STATUS_CANCELLED = "CANCELLED";
+  private static final String STATUS_COMPLETED = "COMPLETED";
 
   private final SessionRepository sessionRepository;
   private final AppointmentFactory appointmentFactory;
@@ -27,6 +32,7 @@ public class AppointmentService {
   private final AppointmentValidator appointmentValidator;
   private final PermissionService permissionService;
   private final AuditService auditService;
+  private final SessionStatusRepository sessionStatusRepository;
 
   public AppointmentService(
       SessionRepository sessionRepository,
@@ -34,13 +40,15 @@ public class AppointmentService {
       AppointmentMapper appointmentMapper,
       AppointmentValidator appointmentValidator,
       PermissionService permissionService,
-      AuditService auditService) {
+      AuditService auditService,
+      SessionStatusRepository sessionStatusRepository) {
     this.sessionRepository = sessionRepository;
     this.appointmentFactory = appointmentFactory;
     this.appointmentMapper = appointmentMapper;
     this.appointmentValidator = appointmentValidator;
     this.permissionService = permissionService;
     this.auditService = auditService;
+    this.sessionStatusRepository = sessionStatusRepository;
   }
 
   public AppointmentDto createAppointment(AppointmentDto dto, Long currentUserId) {
@@ -85,17 +93,69 @@ public class AppointmentService {
     return appointmentMapper.toDto(session);
   }
 
+  /**
+   * Cancels a scheduled appointment. Secretary and coordinator only (psychologists cannot cancel
+   * from the schedule). Nothing is deleted: the row stays with status CANCELLED.
+   */
+  public AppointmentDto cancelAppointment(Integer appointmentId, Long currentUserId) {
+    if (!permissionService.canUpdate(RESOURCE, currentUserId, appointmentId.longValue())) {
+      throw new PermissionDeniedException("User does not have permission to cancel appointments");
+    }
+    TherapySession session = findById(appointmentId);
+    requireScheduled(session);
+    return changeStatus(session, STATUS_CANCELLED, "APPOINTMENT_CANCELLED", currentUserId);
+  }
+
+  /**
+   * Marks a scheduled appointment as done. Only the psychologist who owns it, or the coordinator,
+   * and only once the appointment has started.
+   */
+  public AppointmentDto completeAppointment(Integer appointmentId, Long currentUserId) {
+    TherapySession session = findById(appointmentId);
+    boolean ownPsychologist =
+        permissionService.isPsychologist(currentUserId) && isOwnedBy(session, currentUserId);
+    if (!ownPsychologist && !permissionService.isCoordinator(currentUserId)) {
+      throw new PermissionDeniedException(
+          "Only the appointment's psychologist or a coordinator can mark it as done");
+    }
+    requireScheduled(session);
+    if (session.getStartDateTime().isAfter(LocalDateTime.now())) {
+      throw new ValidationException("An appointment cannot be marked as done before it starts");
+    }
+    return changeStatus(session, STATUS_COMPLETED, "APPOINTMENT_COMPLETED", currentUserId);
+  }
+
+  private AppointmentDto changeStatus(
+      TherapySession session, String statusName, String auditAction, Long currentUserId) {
+    session.setStatus(
+        sessionStatusRepository
+            .findByStatusName(statusName)
+            .orElseThrow(
+                () -> new ResourceNotFoundException("SessionStatus " + statusName + " not found")));
+    TherapySession saved = sessionRepository.save(session);
+    auditService.log(auditAction, saved.getId().longValue(), currentUserId);
+    return appointmentMapper.toDto(saved);
+  }
+
+  private void requireScheduled(TherapySession session) {
+    if (session.getStatus() == null
+        || !STATUS_SCHEDULED.equals(session.getStatus().getStatusName())) {
+      throw new ValidationException("Only scheduled appointments can be changed");
+    }
+  }
+
+  private TherapySession findById(Integer appointmentId) {
+    return sessionRepository
+        .findById(appointmentId)
+        .orElseThrow(
+            () -> new ResourceNotFoundException("Appointment not found with id: " + appointmentId));
+  }
+
   private TherapySession findReadable(Integer appointmentId, Long currentUserId) {
     if (!permissionService.canRead(RESOURCE, currentUserId, appointmentId.longValue())) {
       throw new PermissionDeniedException("User does not have permission to view appointments");
     }
-    TherapySession session =
-        sessionRepository
-            .findById(appointmentId)
-            .orElseThrow(
-                () ->
-                    new ResourceNotFoundException(
-                        "Appointment not found with id: " + appointmentId));
+    TherapySession session = findById(appointmentId);
     if (permissionService.isPsychologist(currentUserId) && !isOwnedBy(session, currentUserId)) {
       throw new PermissionDeniedException("Psychologists can only view their own appointments");
     }

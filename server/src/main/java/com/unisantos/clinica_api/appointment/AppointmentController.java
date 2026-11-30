@@ -13,6 +13,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -63,6 +64,27 @@ public class AppointmentController {
   public ResponseEntity<ApiResponse<AppointmentDto>> getAppointment(
       @PathVariable Integer id, @AuthenticationPrincipal UserDetails userDetails) {
     AppointmentDto result = appointmentService.getAppointmentById(id, extractUserId(userDetails));
+    return ResponseEntity.ok(new ApiResponse<>(result));
+  }
+
+  @PatchMapping("/{id}/cancel")
+  @Operation(
+      summary = "Cancel an appointment",
+      description =
+          "Secretary and coordinator only. The appointment is kept with status CANCELLED.")
+  public ResponseEntity<ApiResponse<AppointmentDto>> cancelAppointment(
+      @PathVariable Integer id, @AuthenticationPrincipal UserDetails userDetails) {
+    AppointmentDto result = appointmentService.cancelAppointment(id, extractUserId(userDetails));
+    return ResponseEntity.ok(new ApiResponse<>(result));
+  }
+
+  @PatchMapping("/{id}/complete")
+  @Operation(
+      summary = "Mark an appointment as done",
+      description = "The appointment's own psychologist or a coordinator, once it has started.")
+  public ResponseEntity<ApiResponse<AppointmentDto>> completeAppointment(
+      @PathVariable Integer id, @AuthenticationPrincipal UserDetails userDetails) {
+    AppointmentDto result = appointmentService.completeAppointment(id, extractUserId(userDetails));
     return ResponseEntity.ok(new ApiResponse<>(result));
   }
 
