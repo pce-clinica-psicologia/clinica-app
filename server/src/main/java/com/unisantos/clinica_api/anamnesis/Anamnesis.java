@@ -2,6 +2,7 @@ package com.unisantos.clinica_api.anamnesis;
 
 import com.unisantos.clinica_api.patient.Patient;
 import com.unisantos.clinica_api.professional.Professional;
+import jakarta.persistence.CascadeType;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.FetchType;
@@ -10,9 +11,11 @@ import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
+import jakarta.persistence.OneToMany;
 import jakarta.persistence.OneToOne;
 import jakarta.persistence.Table;
 import java.time.LocalDateTime;
+import java.util.List;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
@@ -63,4 +66,12 @@ public class Anamnesis {
 
   @Column(name = "referrals", columnDefinition = "BLOB")
   private byte[] referrals;
+
+  /** Complaints ticked from the Anamnesis_Complaints catalog. */
+  @OneToMany(mappedBy = "anamnesis", cascade = CascadeType.ALL, orphanRemoval = true)
+  private List<AnamnesisComplaint> complaints;
+
+  /** Emotions ticked from the Anamnesis_Emotions catalog. */
+  @OneToMany(mappedBy = "anamnesis", cascade = CascadeType.ALL, orphanRemoval = true)
+  private List<AnamnesisEmotion> emotions;
 }

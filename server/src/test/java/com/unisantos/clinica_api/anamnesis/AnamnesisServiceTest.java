@@ -3,6 +3,7 @@ package com.unisantos.clinica_api.anamnesis;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -38,7 +39,12 @@ class AnamnesisServiceTest {
   private static final Long PSYCHOLOGIST = 20L;
 
   @Mock private AnamnesisRepository anamnesisRepository;
-  @Spy private AnamnesisFactory anamnesisFactory = new AnamnesisFactory();
+
+  @Spy
+  private AnamnesisFactory anamnesisFactory =
+      new AnamnesisFactory(
+          mock(AnamnesisComplaintsRepository.class), mock(AnamnesisEmotionsRepository.class));
+
   @Spy private AnamnesisMapper anamnesisMapper = new AnamnesisMapper();
   @Spy private AnamnesisValidator anamnesisValidator = new AnamnesisValidator();
   @Mock private PatientRepository patientRepository;
