@@ -1,5 +1,7 @@
 package com.unisantos.clinica_api.domain;
 
+import com.unisantos.clinica_api.anamnesis.AnamnesisComplaintsRepository;
+import com.unisantos.clinica_api.anamnesis.AnamnesisEmotionsRepository;
 import com.unisantos.clinica_api.common.dto.ApiResponse;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -19,12 +21,18 @@ public class LookupController {
 
   private final SpecialtyRepository specialtyRepository;
   private final ProfessionalLevelRepository professionalLevelRepository;
+  private final AnamnesisComplaintsRepository anamnesisComplaintsRepository;
+  private final AnamnesisEmotionsRepository anamnesisEmotionsRepository;
 
   public LookupController(
       SpecialtyRepository specialtyRepository,
-      ProfessionalLevelRepository professionalLevelRepository) {
+      ProfessionalLevelRepository professionalLevelRepository,
+      AnamnesisComplaintsRepository anamnesisComplaintsRepository,
+      AnamnesisEmotionsRepository anamnesisEmotionsRepository) {
     this.specialtyRepository = specialtyRepository;
     this.professionalLevelRepository = professionalLevelRepository;
+    this.anamnesisComplaintsRepository = anamnesisComplaintsRepository;
+    this.anamnesisEmotionsRepository = anamnesisEmotionsRepository;
   }
 
   @GetMapping("/specialties")
@@ -43,6 +51,26 @@ public class LookupController {
     List<LookupItem> items =
         professionalLevelRepository.findAll().stream()
             .map(l -> new LookupItem(l.getId(), l.getLevelName()))
+            .toList();
+    return ResponseEntity.ok(new ApiResponse<>(items));
+  }
+
+  @GetMapping("/anamnesis-complaints")
+  @Operation(summary = "List the complaints that can be ticked on an anamnesis")
+  public ResponseEntity<ApiResponse<List<LookupItem>>> getAnamnesisComplaints() {
+    List<LookupItem> items =
+        anamnesisComplaintsRepository.findAll().stream()
+            .map(c -> new LookupItem(c.getId(), c.getComplaintName()))
+            .toList();
+    return ResponseEntity.ok(new ApiResponse<>(items));
+  }
+
+  @GetMapping("/anamnesis-emotions")
+  @Operation(summary = "List the emotions that can be ticked on an anamnesis")
+  public ResponseEntity<ApiResponse<List<LookupItem>>> getAnamnesisEmotions() {
+    List<LookupItem> items =
+        anamnesisEmotionsRepository.findAll().stream()
+            .map(e -> new LookupItem(e.getId(), e.getEmotionName()))
             .toList();
     return ResponseEntity.ok(new ApiResponse<>(items));
   }

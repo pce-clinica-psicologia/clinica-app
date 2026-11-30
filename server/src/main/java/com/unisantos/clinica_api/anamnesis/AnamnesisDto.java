@@ -2,6 +2,7 @@ package com.unisantos.clinica_api.anamnesis;
 
 import jakarta.validation.constraints.NotNull;
 import java.time.LocalDateTime;
+import java.util.List;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
@@ -34,4 +35,10 @@ public class AnamnesisDto {
   private byte[] treatmentPlan;
 
   private byte[] referrals;
+
+  /** Ids from GET /lookups/anamnesis-complaints. On edit, null keeps the current list. */
+  private List<Integer> complaintIds;
+
+  /** Ids from GET /lookups/anamnesis-emotions. On edit, null keeps the current list. */
+  private List<Integer> emotionIds;
 }
