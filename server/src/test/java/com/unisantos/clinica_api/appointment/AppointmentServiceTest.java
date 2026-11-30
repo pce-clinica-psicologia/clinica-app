@@ -9,6 +9,9 @@ import static org.mockito.Mockito.when;
 
 import com.unisantos.clinica_api.audit.AuditService;
 import com.unisantos.clinica_api.common.exception.PermissionDeniedException;
+import com.unisantos.clinica_api.common.exception.ValidationException;
+import com.unisantos.clinica_api.domain.SessionStatus;
+import com.unisantos.clinica_api.domain.SessionStatusRepository;
 import com.unisantos.clinica_api.professional.Professional;
 import com.unisantos.clinica_api.security.permissions.PermissionService;
 import com.unisantos.clinica_api.session.SessionRepository;
@@ -30,7 +33,10 @@ import org.mockito.junit.jupiter.MockitoExtension;
  * <p>Scenarios: 1. Secretary schedules and the action is audited 2. Psychologist cannot schedule 3.
  * Psychologist listing ignores the professional filter and only gets own appointments 4. Secretary
  * listing with a filter uses the professional query 5. Psychologist cannot open another
- * psychologist's appointment
+ * psychologist's appointment 6. Secretary cancels a scheduled appointment 7. A cancelled
+ * appointment cannot be cancelled again 8. Psychologist marks own appointment as done 9.
+ * Psychologist cannot mark another psychologist's appointment as done 10. A future appointment
+ * cannot be marked as done
  */
 @ExtendWith(MockitoExtension.class)
 class AppointmentServiceTest {
@@ -44,6 +50,7 @@ class AppointmentServiceTest {
   @Mock private AppointmentValidator appointmentValidator;
   @Mock private PermissionService permissionService;
   @Mock private AuditService auditService;
+  @Mock private SessionStatusRepository sessionStatusRepository;
 
   @InjectMocks private AppointmentService appointmentService;
 
@@ -119,6 +126,91 @@ class AppointmentServiceTest {
 
     assertThatThrownBy(() -> appointmentService.getAppointmentById(5, psychologistId))
         .isInstanceOf(PermissionDeniedException.class);
+  }
+
+  @Test
+  @DisplayName("Scenario 6: Secretary cancels a scheduled appointment")
+  void secretaryCancelsAppointment() {
+    Long secretaryId = 10L;
+    TherapySession session = sessionOwnedByUser(20L);
+    session.setStatus(status("SCHEDULED"));
+    when(permissionService.canUpdate("appointment", secretaryId, 5L)).thenReturn(true);
+    when(sessionRepository.findById(5)).thenReturn(Optional.of(session));
+    when(sessionStatusRepository.findByStatusName("CANCELLED"))
+        .thenReturn(Optional.of(status("CANCELLED")));
+    when(sessionRepository.save(session)).thenReturn(session);
+
+    appointmentService.cancelAppointment(5, secretaryId);
+
+    assertThat(session.getStatus().getStatusName()).isEqualTo("CANCELLED");
+    verify(auditService).log("APPOINTMENT_CANCELLED", 5L, secretaryId);
+  }
+
+  @Test
+  @DisplayName("Scenario 7: A cancelled appointment cannot be cancelled again")
+  void cancelledAppointmentCannotBeCancelledAgain() {
+    Long secretaryId = 10L;
+    TherapySession session = sessionOwnedByUser(20L);
+    session.setStatus(status("CANCELLED"));
+    when(permissionService.canUpdate("appointment", secretaryId, 5L)).thenReturn(true);
+    when(sessionRepository.findById(5)).thenReturn(Optional.of(session));
+
+    assertThatThrownBy(() -> appointmentService.cancelAppointment(5, secretaryId))
+        .isInstanceOf(ValidationException.class);
+    verify(sessionRepository, never()).save(any());
+  }
+
+  @Test
+  @DisplayName("Scenario 8: Psychologist marks own appointment as done")
+  void psychologistCompletesOwnAppointment() {
+    Long psychologistId = 20L;
+    TherapySession session = sessionOwnedByUser(psychologistId);
+    session.setStatus(status("SCHEDULED"));
+    session.setStartDateTime(LocalDateTime.now().minusHours(1));
+    when(sessionRepository.findById(5)).thenReturn(Optional.of(session));
+    when(permissionService.isPsychologist(psychologistId)).thenReturn(true);
+    when(sessionStatusRepository.findByStatusName("COMPLETED"))
+        .thenReturn(Optional.of(status("COMPLETED")));
+    when(sessionRepository.save(session)).thenReturn(session);
+
+    appointmentService.completeAppointment(5, psychologistId);
+
+    assertThat(session.getStatus().getStatusName()).isEqualTo("COMPLETED");
+    verify(auditService).log("APPOINTMENT_COMPLETED", 5L, psychologistId);
+  }
+
+  @Test
+  @DisplayName("Scenario 9: Psychologist cannot mark another psychologist's appointment as done")
+  void psychologistCannotCompleteOthersAppointment() {
+    Long psychologistId = 20L;
+    TherapySession session = sessionOwnedByUser(21L);
+    session.setStatus(status("SCHEDULED"));
+    when(sessionRepository.findById(5)).thenReturn(Optional.of(session));
+    when(permissionService.isPsychologist(psychologistId)).thenReturn(true);
+    when(permissionService.isCoordinator(psychologistId)).thenReturn(false);
+
+    assertThatThrownBy(() -> appointmentService.completeAppointment(5, psychologistId))
+        .isInstanceOf(PermissionDeniedException.class);
+  }
+
+  @Test
+  @DisplayName("Scenario 10: A future appointment cannot be marked as done")
+  void futureAppointmentCannotBeCompleted() {
+    Long coordinatorId = 1L;
+    TherapySession session = sessionOwnedByUser(20L);
+    session.setStatus(status("SCHEDULED"));
+    session.setStartDateTime(LocalDateTime.now().plusDays(1));
+    when(sessionRepository.findById(5)).thenReturn(Optional.of(session));
+    when(permissionService.isPsychologist(coordinatorId)).thenReturn(false);
+    when(permissionService.isCoordinator(coordinatorId)).thenReturn(true);
+
+    assertThatThrownBy(() -> appointmentService.completeAppointment(5, coordinatorId))
+        .isInstanceOf(ValidationException.class)
+        .hasMessageContaining("before it starts");
+  }
+
+  private static SessionStatus status(String name) {
+    return SessionStatus.builder().statusName(name).build();
   }
 
   static TherapySession sessionOwnedByUser(Long userId) {
