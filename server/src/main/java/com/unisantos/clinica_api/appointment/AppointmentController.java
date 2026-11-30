@@ -43,6 +43,20 @@ public class AppointmentController {
     return ResponseEntity.status(HttpStatus.CREATED).body(new ApiResponse<>(result));
   }
 
+  @PostMapping("/recurring")
+  @Operation(
+      summary = "Schedule a recurring series",
+      description =
+          "Secretary and coordinator only. Weekly, biweekly or monthly, up to six months. If any"
+              + " occurrence conflicts, nothing is created.")
+  public ResponseEntity<ApiResponse<List<AppointmentDto>>> createRecurringAppointments(
+      @Valid @RequestBody RecurringAppointmentRequest request,
+      @AuthenticationPrincipal UserDetails userDetails) {
+    List<AppointmentDto> result =
+        appointmentService.createRecurringAppointments(request, extractUserId(userDetails));
+    return ResponseEntity.status(HttpStatus.CREATED).body(new ApiResponse<>(result));
+  }
+
   @GetMapping
   @Operation(
       summary = "List the schedule in a time window",

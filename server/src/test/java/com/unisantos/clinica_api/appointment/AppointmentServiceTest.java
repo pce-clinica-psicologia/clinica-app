@@ -19,12 +19,14 @@ import com.unisantos.clinica_api.security.permissions.PermissionService;
 import com.unisantos.clinica_api.session.SessionRepository;
 import com.unisantos.clinica_api.session.TherapySession;
 import com.unisantos.clinica_api.user.User;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -244,6 +246,72 @@ class AppointmentServiceTest {
         .isInstanceOf(ValidationException.class)
         .hasMessageContaining("room");
     verify(sessionRepository, never()).save(any());
+  }
+
+  @Test
+  @DisplayName("Scenario 13: A weekly series creates one appointment per week up to until")
+  void weeklySeriesCreatesOnePerWeek() {
+    Long secretaryId = 10L;
+    RecurringAppointmentRequest request = weeklySeriesUntil(START.toLocalDate().plusWeeks(3));
+    when(permissionService.canCreate("appointment", secretaryId)).thenReturn(true);
+    when(appointmentFactory.create(any())).thenAnswer(inv -> fromRequest(inv.getArgument(0)));
+    when(sessionRepository.saveAll(any())).thenAnswer(inv -> withIds(inv.getArgument(0)));
+
+    appointmentService.createRecurringAppointments(request, secretaryId);
+
+    ArgumentCaptor<List<TherapySession>> saved = ArgumentCaptor.captor();
+    verify(sessionRepository).saveAll(saved.capture());
+    assertThat(saved.getValue())
+        .extracting(TherapySession::getStartDateTime)
+        .containsExactly(START, START.plusWeeks(1), START.plusWeeks(2), START.plusWeeks(3));
+    assertThat(saved.getValue()).allMatch(TherapySession::isRecurring);
+    assertThat(saved.getValue())
+        .allMatch(s -> s.getEndDateTime().equals(s.getStartDateTime().plusMinutes(50)));
+  }
+
+  @Test
+  @DisplayName("Scenario 14: One conflicting date blocks the whole series")
+  void conflictBlocksWholeSeries() {
+    Long secretaryId = 10L;
+    RecurringAppointmentRequest request = weeklySeriesUntil(START.toLocalDate().plusWeeks(3));
+    when(permissionService.canCreate("appointment", secretaryId)).thenReturn(true);
+    when(appointmentFactory.create(any())).thenAnswer(inv -> fromRequest(inv.getArgument(0)));
+    when(sessionRepository.professionalHasOverlap(any(), any(), any()))
+        .thenAnswer(inv -> START.plusWeeks(2).equals(inv.getArgument(1)));
+
+    assertThatThrownBy(() -> appointmentService.createRecurringAppointments(request, secretaryId))
+        .isInstanceOf(ValidationException.class);
+    verify(sessionRepository, never()).saveAll(any());
+  }
+
+  private static RecurringAppointmentRequest weeklySeriesUntil(LocalDate until) {
+    return RecurringAppointmentRequest.builder()
+        .firstAppointment(
+            AppointmentDto.builder()
+                .patientId(1L)
+                .modalityTypeId(1)
+                .startDateTime(START)
+                .endDateTime(END)
+                .build())
+        .frequency(RecurrenceFrequency.WEEKLY)
+        .until(until)
+        .build();
+  }
+
+  /** Mimics the database assigning ids on save. */
+  private static List<TherapySession> withIds(List<TherapySession> sessions) {
+    for (int i = 0; i < sessions.size(); i++) {
+      sessions.get(i).setId(100 + i);
+    }
+    return sessions;
+  }
+
+  private static TherapySession fromRequest(AppointmentDto dto) {
+    TherapySession session = newSession(null);
+    session.setId(null);
+    session.setStartDateTime(dto.getStartDateTime());
+    session.setEndDateTime(dto.getEndDateTime());
+    return session;
   }
 
   /** A session as the factory would build it: linked professional 7, patient 1, fixed slot. */
