@@ -72,4 +72,8 @@ public interface SessionRepository extends JpaRepository<TherapySession, Integer
       @Param("roomId") Integer roomId,
       @Param("start") LocalDateTime start,
       @Param("end") LocalDateTime end);
+
+  /** Every session of one patient, oldest first — the session history in the medical record. */
+  @Query("SELECT s FROM TherapySession s WHERE s.patient.id = :patientId ORDER BY s.startDateTime")
+  List<TherapySession> findByPatientId(@Param("patientId") Long patientId);
 }
