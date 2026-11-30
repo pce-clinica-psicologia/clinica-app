@@ -1,5 +1,6 @@
 package com.unisantos.clinica_api.anamnesis;
 
+import java.util.List;
 import org.springframework.stereotype.Component;
 
 @Component
@@ -20,6 +21,14 @@ public class AnamnesisMapper {
         .generalNotes(anamnesis.getGeneralNotes())
         .treatmentPlan(anamnesis.getTreatmentPlan())
         .referrals(anamnesis.getReferrals())
+        .complaintIds(
+            anamnesis.getComplaints() == null
+                ? List.of()
+                : anamnesis.getComplaints().stream().map(c -> c.getComplaint().getId()).toList())
+        .emotionIds(
+            anamnesis.getEmotions() == null
+                ? List.of()
+                : anamnesis.getEmotions().stream().map(e -> e.getEmotion().getId()).toList())
         .build();
   }
 }
